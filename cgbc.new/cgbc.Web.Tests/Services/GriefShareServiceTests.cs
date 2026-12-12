@@ -154,4 +154,53 @@ public class GriefShareServiceTests : IDisposable
 
         Assert.Equal(["a@example.com"], failed);
     }
+
+    [Fact]
+    public async Task ReadAcknowledgedAndNotes_ArePersisted()
+    {
+        await _service.SubmitAsync(ValidForm());
+        var id = Assert.Single(await _service.GetAllAsync()).Id;
+        Assert.Equal(1, await _service.GetUnreadCountAsync());
+
+        await _service.SetReadAsync(id, true);
+        await _service.SetAcknowledgedAsync(id, true);
+        await _service.AddNoteAsync(id, "Called back", "Admin");
+        _db.ChangeTracker.Clear();
+
+        var saved = await _service.GetByIdWithNotesAsync(id);
+        Assert.True(saved!.IsRead);
+        Assert.True(saved.IsAcknowledged);
+        Assert.Equal("Called back", Assert.Single(saved.Notes).Message);
+        Assert.Equal(0, await _service.GetUnreadCountAsync());
+    }
+
+    [Fact]
+    public async Task SearchAsync_FiltersByTermAndReadState()
+    {
+        await _service.SubmitAsync(ValidForm());
+        var other = ValidForm();
+        other.Name = "Sam Smith";
+        other.Email = null;
+        other.Phone = "502-555-0100";
+        await _service.SubmitAsync(other);
+
+        Assert.Equal("Sam Smith", Assert.Single((await _service.SearchAsync("sam", null, 1, 25)).Items).Name);
+        Assert.Equal(2, (await _service.SearchAsync(null, false, 1, 25)).TotalCount);
+        Assert.Empty((await _service.SearchAsync(null, true, 1, 25)).Items);
+        Assert.Equal(2, (await _service.GetMonthCountsAsync())[3]);
+    }
+
+    [Fact]
+    public async Task SendGriefShareReplyAsync_ReturnsFalse_WithoutAnEmailAddress()
+    {
+        var interest = new GriefShareInterest { Name = "Sam", PreferredMonth = 3 };
+
+        Assert.False(await _email.SendGriefShareReplyAsync(interest, "Hello", "Message", null));
+    }
+
+    [Fact]
+    public void BuildReplyHtml_EncodesMessage()
+    {
+        Assert.DoesNotContain("<b>", EmailService.BuildReplyHtml("<b>hi</b>"));
+    }
 }

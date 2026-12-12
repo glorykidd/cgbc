@@ -308,6 +308,12 @@ namespace cgbc.Web.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsAcknowledged")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -323,10 +329,39 @@ namespace cgbc.Web.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IsRead");
+
                     b.HasIndex("SubmittedAt")
                         .IsDescending();
 
                     b.ToTable("GriefShareInterests");
+                });
+
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("GriefShareInterestId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GriefShareInterestId");
+
+                    b.ToTable("GriefShareNotes");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -391,7 +426,23 @@ namespace cgbc.Web.Migrations
                     b.Navigation("ConnectionCard");
                 });
 
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareNote", b =>
+                {
+                    b.HasOne("cgbc.Web.Models.GriefShareInterest", "GriefShareInterest")
+                        .WithMany("Notes")
+                        .HasForeignKey("GriefShareInterestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GriefShareInterest");
+                });
+
             modelBuilder.Entity("cgbc.Web.Models.ConnectionCard", b =>
+                {
+                    b.Navigation("Notes");
+                });
+
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareInterest", b =>
                 {
                     b.Navigation("Notes");
                 });

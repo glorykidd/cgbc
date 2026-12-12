@@ -55,9 +55,76 @@ public class GriefShareService
 
     public async Task<List<GriefShareInterest>> GetAllAsync() =>
         await _db.GriefShareInterests
-            .AsNoTracking()
             .OrderByDescending(i => i.SubmittedAt)
             .ToListAsync();
+
+    public async Task<(List<GriefShareInterest> Items, int TotalCount)> SearchAsync(
+        string? searchTerm, bool? isReadFilter, int page, int pageSize)
+    {
+        var query = _db.GriefShareInterests.AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            var term = searchTerm.ToLower();
+            query = query.Where(i =>
+                i.Name.ToLower().Contains(term) ||
+                (i.Email != null && i.Email.ToLower().Contains(term)) ||
+                (i.Phone != null && i.Phone.ToLower().Contains(term)));
+        }
+
+        if (isReadFilter.HasValue)
+            query = query.Where(i => i.IsRead == isReadFilter.Value);
+
+        var totalCount = await query.CountAsync();
+        var items = await query
+            .OrderByDescending(i => i.SubmittedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        return (items, totalCount);
+    }
+
+    public async Task<Dictionary<int, int>> GetMonthCountsAsync() =>
+        await _db.GriefShareInterests
+            .GroupBy(i => i.PreferredMonth)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count);
+
+    public async Task<int> GetTotalCountAsync() => await _db.GriefShareInterests.CountAsync();
+
+    public async Task<int> GetUnreadCountAsync() => await _db.GriefShareInterests.CountAsync(i => !i.IsRead);
+
+    public async Task<GriefShareInterest?> GetByIdWithNotesAsync(int id) =>
+        await _db.GriefShareInterests
+            .Include(i => i.Notes.OrderBy(n => n.CreatedAt))
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+    public async Task SetReadAsync(int id, bool isRead)
+    {
+        var interest = await _db.GriefShareInterests.FindAsync(id);
+        if (interest != null) { interest.IsRead = isRead; await _db.SaveChangesAsync(); }
+    }
+
+    public async Task SetAcknowledgedAsync(int id, bool acknowledged)
+    {
+        var interest = await _db.GriefShareInterests.FindAsync(id);
+        if (interest != null) { interest.IsAcknowledged = acknowledged; await _db.SaveChangesAsync(); }
+    }
+
+    public async Task<GriefShareNote> AddNoteAsync(int interestId, string message, string createdBy)
+    {
+        var note = new GriefShareNote
+        {
+            GriefShareInterestId = interestId,
+            Message = message,
+            CreatedBy = createdBy,
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.GriefShareNotes.Add(note);
+        await _db.SaveChangesAsync();
+        return note;
+    }
 
     public async Task<bool> DeleteAsync(int id)
     {

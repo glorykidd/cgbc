@@ -21,6 +21,21 @@ public static class ExportEndpoint
             var bytes = Encoding.UTF8.GetBytes(sb.ToString());
             return Results.File(bytes, "text/csv", $"connection-cards-{DateTime.UtcNow:yyyyMMdd}.csv");
         }).RequireAuthorization();
+
+        app.MapGet("/admin/export/griefshare.csv", async (GriefShareService service) =>
+        {
+            var responses = await service.GetAllAsync();
+            var sb = new StringBuilder();
+            sb.AppendLine("Id,Name,Email,Phone,PreferredMonth,SubmittedAt,IsRead,IsAcknowledged");
+
+            foreach (var r in responses)
+            {
+                sb.AppendLine($"{r.Id},{Escape(r.Name)},{Escape(r.Email)},{Escape(r.Phone)},{r.PreferredMonthName},{r.SubmittedAt:yyyy-MM-dd HH:mm:ss},{r.IsRead},{r.IsAcknowledged}");
+            }
+
+            var bytes = Encoding.UTF8.GetBytes(sb.ToString());
+            return Results.File(bytes, "text/csv", $"griefshare-responses-{DateTime.UtcNow:yyyyMMdd}.csv");
+        }).RequireAuthorization();
     }
 
     // Characters that spreadsheet apps (Excel, Sheets) interpret as the start

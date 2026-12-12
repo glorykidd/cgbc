@@ -92,10 +92,83 @@ else
     <p>Loading...</p>
 }
 
+@if (griefShareRecent != null)
+{
+    <h4 class="mt-5 mb-3">GriefShare</h4>
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-lg-3">
+            <div class="card text-center admin-stat-card">
+                <div class="card-body">
+                    <div class="admin-stat-number">@griefShareTotal</div>
+                    <div class="text-muted">Total Responses</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="card text-center admin-stat-card">
+                <div class="card-body">
+                    <div class="admin-stat-number text-danger">@griefShareUnread</div>
+                    <div class="text-muted">Unread</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Recent GriefShare Responses</h5>
+            <a href="/admin/griefshare" class="btn btn-sm btn-outline-primary">View All</a>
+        </div>
+        <div class="card-body p-0">
+            @if (griefShareRecent.Count == 0)
+            {
+                <p class="text-muted p-3 mb-0">No responses yet.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th></th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Phone</th>
+                                <th>Month</th>
+                                <th>Date</th>
+                                <th>Ack.</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in griefShareRecent)
+                            {
+                                <tr class="@(item.IsRead ? "admin-row-read" : "admin-row-unread")">
+                                    <td><span class="admin-status-dot @(item.IsRead ? "read" : "unread")"></span></td>
+                                    <td><a href="/admin/griefshare/@item.Id">@item.Name</a></td>
+                                    <td>@item.Email</td>
+                                    <td>@item.Phone</td>
+                                    <td>@item.PreferredMonthName</td>
+                                    <td>@item.SubmittedAt.ToLocalTime().ToString("MM/dd/yyyy")</td>
+                                    <td>@if (item.IsAcknowledged) { <i class="bi bi-check-circle-fill text-success" title="Acknowledged"></i> }</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
 @code {
     [Inject] private ConnectionCardService CardService { get; set; } = default!;
 
+    [Inject] private GriefShareService GriefShare { get; set; } = default!;
+
     private AdminStats? stats;
+    private List<GriefShareInterest>? griefShareRecent;
+    private int griefShareTotal;
+    private int griefShareUnread;
 
     protected override async Task OnInitializedAsync()
     {
@@ -111,5 +184,9 @@ else
             ThisMonthCount = await CardService.GetCountSinceAsync(monthStart),
             RecentSubmissions = (await CardService.SearchAsync(null, null, 1, 5)).Items
         };
+
+        griefShareTotal = await GriefShare.GetTotalCountAsync();
+        griefShareUnread = await GriefShare.GetUnreadCountAsync();
+        griefShareRecent = (await GriefShare.SearchAsync(null, null, 1, 5)).Items;
     }
 }

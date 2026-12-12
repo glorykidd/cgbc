@@ -72,6 +72,28 @@ public class EmailService
         return failed;
     }
 
+    /// <summary>Sends an admin's reply to the person who responded. Returns false if it could not be sent.</summary>
+    public async Task<bool> SendGriefShareReplyAsync(
+        GriefShareInterest interest, string subject, string message, string? replyTo)
+    {
+        if (string.IsNullOrWhiteSpace(interest.Email))
+            return false;
+
+        return await SendAsync(interest.Email, interest.Name, subject, BuildReplyHtml(message), replyTo);
+    }
+
+    internal static string BuildReplyHtml(string message) => $"""
+        <!DOCTYPE html>
+        <html>
+        <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
+          <div style="padding: 24px; white-space: pre-wrap;">{Encode(message)}</div>
+          <div style="padding: 16px; text-align: center; background: #eee; font-size: 12px; color: #666;">
+            Cedar Grove Baptist Church
+          </div>
+        </body>
+        </html>
+        """;
+
     /// <summary>Splits a comma- or semicolon-separated recipient list, separating out entries that are not addresses.</summary>
     internal static (List<string> Valid, List<string> Invalid) ParseRecipients(string? input)
     {
@@ -123,7 +145,7 @@ public class EmailService
             """;
     }
 
-    private async Task<bool> SendAsync(string toAddress, string toName, string subject, string htmlBody)
+    private async Task<bool> SendAsync(string toAddress, string toName, string subject, string htmlBody, string? replyTo = null)
     {
         var fromAddress = _config["Email:FromAddress"];
         var fromName = _config["Email:FromName"] ?? "Cedar Grove Baptist Church";
@@ -142,6 +164,8 @@ public class EmailService
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(fromName, fromAddress));
         message.To.Add(new MailboxAddress(toName, toAddress));
+        if (!string.IsNullOrWhiteSpace(replyTo))
+            message.ReplyTo.Add(MailboxAddress.Parse(replyTo));
         message.Subject = subject;
         message.Body = new TextPart("html") { Text = htmlBody };
 
