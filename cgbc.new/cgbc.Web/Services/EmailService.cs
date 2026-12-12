@@ -46,7 +46,110 @@ public class EmailService
         await SendAsync(card.Email, card.Name, subject, body);
     }
 
-    private async Task SendAsync(string toAddress, string toName, string subject, string htmlBody)
+    public async Task SendGriefShareNotificationAsync(GriefShareInterest interest)
+    {
+        var adminEmail = _config["Email:AdminNotificationAddress"];
+        if (string.IsNullOrWhiteSpace(adminEmail))
+            return;
+
+        await SendAsync(adminEmail, "CGBC Admin", $"New GriefShare Response: {interest.Name}",
+            BuildGriefShareHtml("New GriefShare Response", [interest]));
+    }
+
+    /// <summary>Emails the given responses to each address. Returns the addresses that could not be sent to.</summary>
+    public async Task<List<string>> SendGriefShareResponsesAsync(
+        IReadOnlyList<GriefShareInterest> interests, IEnumerable<string> toAddresses)
+    {
+        var body = BuildGriefShareHtml("GriefShare Starting Date Responses", interests);
+        var failed = new List<string>();
+
+        foreach (var address in toAddresses)
+        {
+            if (!await SendAsync(address, address, "GriefShare Starting Date Responses", body))
+                failed.Add(address);
+        }
+
+        return failed;
+    }
+
+    /// <summary>Sends an admin's reply to the person who responded. Returns false if it could not be sent.</summary>
+    public async Task<bool> SendGriefShareReplyAsync(
+        GriefShareInterest interest, string subject, string message, string? replyTo)
+    {
+        if (string.IsNullOrWhiteSpace(interest.Email))
+            return false;
+
+        return await SendAsync(interest.Email, interest.Name, subject, BuildReplyHtml(message), replyTo);
+    }
+
+    internal static string BuildReplyHtml(string message) => $"""
+        <!DOCTYPE html>
+        <html>
+        <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
+          <div style="padding: 24px; white-space: pre-wrap;">{Encode(message)}</div>
+          <div style="padding: 16px; text-align: center; background: #eee; font-size: 12px; color: #666;">
+            Cedar Grove Baptist Church
+          </div>
+        </body>
+        </html>
+        """;
+
+    /// <summary>Splits a comma- or semicolon-separated recipient list, separating out entries that are not addresses.</summary>
+    internal static (List<string> Valid, List<string> Invalid) ParseRecipients(string? input)
+    {
+        var entries = (input ?? "")
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var check = new System.ComponentModel.DataAnnotations.EmailAddressAttribute();
+
+        // EmailAddressAttribute only looks for an "@", so also require a plain address MimeKit can parse.
+        bool IsAddress(string e) =>
+            check.IsValid(e) && MailboxAddress.TryParse(e, out var parsed) && parsed.Address == e;
+
+        return (entries.Where(IsAddress).ToList(), entries.Where(e => !IsAddress(e)).ToList());
+    }
+
+    internal static string BuildGriefShareHtml(string heading, IReadOnlyList<GriefShareInterest> interests)
+    {
+        var totals = string.Join(", ", interests
+            .GroupBy(i => i.PreferredMonth)
+            .OrderBy(g => g.Key)
+            .Select(g => $"{GriefShareMonths.Name(g.Key)}: {g.Count()}"));
+
+        var rows = string.Concat(interests.Select(i => $"""
+            <tr>
+              <td style="padding: 6px; border-top: 1px solid #ddd;">{Encode(i.Name)}</td>
+              <td style="padding: 6px; border-top: 1px solid #ddd;">{Encode(i.Email ?? "—")}</td>
+              <td style="padding: 6px; border-top: 1px solid #ddd;">{Encode(i.Phone ?? "—")}</td>
+              <td style="padding: 6px; border-top: 1px solid #ddd;">{i.PreferredMonthName}</td>
+              <td style="padding: 6px; border-top: 1px solid #ddd;">{i.SubmittedAt.ToLocalTime():d}</td>
+            </tr>
+            """));
+
+        return $"""
+            <!DOCTYPE html>
+            <html>
+            <body style="font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; color: #333;">
+              <div style="background: #1a3a5c; padding: 20px; text-align: center;">
+                <h1 style="color: #fff; margin: 0; font-size: 20px;">{Encode(heading)}</h1>
+              </div>
+              <div style="padding: 24px; background: #f9f9f9;">
+                <p><strong>By month:</strong> {totals}</p>
+                <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                  <tr><th style="padding: 6px;">Name</th><th style="padding: 6px;">Email</th><th style="padding: 6px;">Phone</th><th style="padding: 6px;">Month</th><th style="padding: 6px;">Submitted</th></tr>
+                  {rows}
+                </table>
+              </div>
+              <div style="padding: 16px; text-align: center; background: #eee; font-size: 12px; color: #666;">
+                Cedar Grove Baptist Church · <a href="https://cedargrovebaptist.church/admin/griefshare">View in Admin</a>
+              </div>
+            </body>
+            </html>
+            """;
+    }
+
+    private async Task<bool> SendAsync(string toAddress, string toName, string subject, string htmlBody, string? replyTo = null)
     {
         var fromAddress = _config["Email:FromAddress"];
         var fromName = _config["Email:FromName"] ?? "Cedar Grove Baptist Church";
@@ -59,12 +162,21 @@ public class EmailService
             string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
             _logger.LogWarning("Email not configured — skipping send to {To}", toAddress);
-            return;
+            return false;
         }
 
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(fromName, fromAddress));
         message.To.Add(new MailboxAddress(toName, toAddress));
+        if (!string.IsNullOrWhiteSpace(replyTo))
+        {
+            if (!MailboxAddress.TryParse(replyTo, out var replyToAddress))
+            {
+                _logger.LogWarning("Invalid reply-to address — skipping send to {To}", toAddress);
+                return false;
+            }
+            message.ReplyTo.Add(replyToAddress);
+        }
         message.Subject = subject;
         message.Body = new TextPart("html") { Text = htmlBody };
 
@@ -75,10 +187,12 @@ public class EmailService
             await client.AuthenticateAsync(username, password);
             await client.SendAsync(message);
             await client.DisconnectAsync(true);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to send email to {To}", toAddress);
+            return false;
         }
     }
 

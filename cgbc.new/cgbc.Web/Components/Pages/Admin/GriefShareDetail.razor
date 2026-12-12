@@ -1,0 +1,372 @@
+@page "/admin/griefshare/{Id:int}"
+@attribute [Authorize]
+@layout AdminLayout
+@rendermode InteractiveServer
+@using System.Security.Claims
+
+<PageTitle>GriefShare Response - CGBC Admin</PageTitle>
+
+@if (!loaded)
+{
+    <p>Loading...</p>
+}
+else if (item == null)
+{
+    <p class="text-muted">That response no longer exists. <a href="/admin/griefshare">Back to list</a></p>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="mb-0">Response from @item.Name</h2>
+        <a href="/admin/griefshare" class="btn btn-outline-secondary btn-sm">Back to List</a>
+    </div>
+
+    @if (statusMessage != null)
+    {
+        <div class="alert alert-success">@statusMessage</div>
+    }
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <strong>Name:</strong>
+                    <p>@item.Name</p>
+                </div>
+                <div class="col-md-6">
+                    <strong>Preferred Month:</strong>
+                    <p>@item.PreferredMonthName</p>
+                </div>
+                <div class="col-md-6">
+                    <strong>Email:</strong>
+                    <p>
+                        @if (item.Email != null) { <a href="mailto:@item.Email">@item.Email</a> }
+                        else { <span>N/A</span> }
+                    </p>
+                </div>
+                <div class="col-md-6">
+                    <strong>Phone:</strong>
+                    <p>
+                        @if (item.Phone != null) { <a href="tel:@item.Phone">@item.Phone</a> }
+                        else { <span>N/A</span> }
+                    </p>
+                </div>
+                <div class="col-md-6">
+                    <strong>Submitted:</strong>
+                    <p>@item.SubmittedAt.ToLocalTime().ToString("MMMM dd, yyyy 'at' h:mm tt")</p>
+                </div>
+                <div class="col-md-6">
+                    <strong>Status:</strong>
+                    <p>
+                        <span class="badge @(item.IsRead ? "bg-secondary" : "bg-primary")">
+                            @(item.IsRead ? "Read" : "Unread")
+                        </span>
+                    </p>
+                </div>
+                <div class="col-md-6">
+                    <strong>Acknowledged:</strong>
+                    <div class="form-check mt-1">
+                        <input class="form-check-input" type="checkbox" id="acknowledgedCheck"
+                               checked="@item.IsAcknowledged" @onchange="ToggleAcknowledged" />
+                        <label class="form-check-label" for="acknowledgedCheck">
+                            @(item.IsAcknowledged ? "Response has been reviewed" : "Mark as reviewed")
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex gap-2 mb-4">
+        @if (item.Email != null)
+        {
+            <button class="btn btn-primary" @onclick="OpenReply">Reply</button>
+        }
+        <button class="btn btn-outline-primary" @onclick="ToggleRead">
+            @(item.IsRead ? "Mark as Unread" : "Mark as Read")
+        </button>
+        <button class="btn btn-outline-secondary" @onclick="OpenForward">Forward</button>
+        <button class="btn btn-outline-danger" @onclick="() => showDeleteConfirm = true">Delete</button>
+    </div>
+
+    <h5 class="mb-3">Internal Notes</h5>
+
+    @if (item.Notes.Count == 0)
+    {
+        <p class="text-muted small mb-3">No notes yet.</p>
+    }
+    else
+    {
+        <div class="d-flex flex-column gap-2 mb-3">
+            @foreach (var note in item.Notes)
+            {
+                <div class="card border-start border-3 border-success">
+                    <div class="card-body py-2 px-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-semibold small">@note.CreatedBy</span>
+                            <span class="text-muted small">@note.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy 'at' h:mm tt")</span>
+                        </div>
+                        <p class="mb-0 small" style="white-space: pre-wrap;">@note.Message</p>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    <div class="card">
+        <div class="card-body">
+            <label class="form-label fw-semibold" for="noteText">Add Note</label>
+            <textarea id="noteText" class="form-control mb-2" rows="4"
+                      @bind="noteText" placeholder="Internal notes visible only to admins..."></textarea>
+            @if (noteError != null)
+            {
+                <div class="text-danger small mb-2">@noteError</div>
+            }
+            <button class="btn btn-primary" @onclick="AddNote">Save Note</button>
+        </div>
+    </div>
+
+    @if (showReply)
+    {
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Reply to @item.Name (@item.Email)</h5>
+                    </div>
+                    <div class="modal-body">
+                        <label class="form-label" for="replySubject">Subject</label>
+                        <input id="replySubject" class="form-control mb-2" @bind="replySubject" />
+                        <label class="form-label" for="replyMessage">Message</label>
+                        <textarea id="replyMessage" class="form-control mb-2" rows="8" @bind="replyMessage"></textarea>
+                        <label class="form-label" for="replyTo">Their answers go to</label>
+                        <input id="replyTo" type="email" class="form-control" @bind="replyTo" />
+                        @if (modalError != null)
+                        {
+                            <div class="text-danger small mt-1">@modalError</div>
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="() => showReply = false">Cancel</button>
+                        <button class="btn btn-primary" @onclick="ExecuteReply" disabled="@sending">
+                            @(sending ? "Sending…" : "Send Reply")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (showForward)
+    {
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Forward Response</h5>
+                    </div>
+                    <div class="modal-body">
+                        <label class="form-label" for="forwardTo">Forward to</label>
+                        <textarea id="forwardTo" class="form-control" rows="3" @bind="forwardAddresses"
+                                  placeholder="one@example.com, two@example.com"></textarea>
+                        <div class="form-text">Separate several addresses with commas.</div>
+                        @if (modalError != null)
+                        {
+                            <div class="text-danger small mt-1">@modalError</div>
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="() => showForward = false">Cancel</button>
+                        <button class="btn btn-primary" @onclick="ExecuteForward" disabled="@sending">
+                            @(sending ? "Sending…" : "Send")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (showDeleteConfirm)
+    {
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Confirm Delete</h5>
+                    </div>
+                    <div class="modal-body">
+                        <p>Delete the response from @item.Name? This cannot be undone.</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="() => showDeleteConfirm = false">Cancel</button>
+                        <button class="btn btn-danger" @onclick="ExecuteDelete">Delete</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [Inject] private GriefShareService Service { get; set; } = default!;
+    [Inject] private EmailService EmailService { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private GriefShareInterest? item;
+    private bool loaded;
+    private string currentUserName = "Admin";
+    private string currentUserEmail = "";
+    private string? statusMessage;
+
+    private bool showReply;
+    private string replySubject = "GriefShare at Cedar Grove Baptist Church";
+    private string replyMessage = "";
+    private string replyTo = "";
+
+    private bool showForward;
+    private string forwardAddresses = "";
+    private bool showDeleteConfirm;
+    private bool sending;
+    private string? modalError;
+
+    private string noteText = "";
+    private string? noteError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        currentUserName = user.FindFirst("display_name")?.Value ?? user.Identity?.Name ?? "Admin";
+        currentUserEmail = user.FindFirst(ClaimTypes.Email)?.Value ?? "";
+
+        item = await Service.GetByIdWithNotesAsync(Id);
+        if (item is { IsRead: false })
+            await Service.SetReadAsync(Id, true);
+        loaded = true;
+    }
+
+    private async Task ToggleRead()
+    {
+        var isRead = !item!.IsRead;
+        await Service.SetReadAsync(Id, isRead);
+        item.IsRead = isRead;
+    }
+
+    private async Task ToggleAcknowledged(ChangeEventArgs e)
+    {
+        var acknowledged = (bool)(e.Value ?? false);
+        await Service.SetAcknowledgedAsync(Id, acknowledged);
+        item!.IsAcknowledged = acknowledged;
+    }
+
+    private async Task AddNote()
+    {
+        noteError = null;
+        if (string.IsNullOrWhiteSpace(noteText))
+        {
+            noteError = "Please enter a note before saving.";
+            return;
+        }
+
+        await Service.AddNoteAsync(Id, noteText.Trim(), currentUserName);
+        noteText = "";
+    }
+
+    private void OpenReply()
+    {
+        modalError = null;
+        statusMessage = null;
+        replyTo = string.IsNullOrEmpty(replyTo) ? currentUserEmail : replyTo;
+        replyMessage = string.IsNullOrEmpty(replyMessage) ? $"Dear {item!.Name},\n\n" : replyMessage;
+        showReply = true;
+    }
+
+    private async Task ExecuteReply()
+    {
+        modalError = null;
+
+        if (string.IsNullOrWhiteSpace(replySubject) || string.IsNullOrWhiteSpace(replyMessage))
+        {
+            modalError = "Please enter a subject and a message.";
+            return;
+        }
+
+        var (valid, invalid) = EmailService.ParseRecipients(replyTo);
+        if (invalid.Count > 0 || valid.Count > 1)
+        {
+            modalError = "Please enter a single valid address for their answers, or leave it blank.";
+            return;
+        }
+
+        sending = true;
+        try
+        {
+            if (!await EmailService.SendGriefShareReplyAsync(item!, replySubject.Trim(), replyMessage.Trim(), valid.FirstOrDefault()))
+            {
+                modalError = "The reply could not be sent. Check the site's email settings.";
+                return;
+            }
+
+            await Service.AddNoteAsync(Id, $"Replied to {item!.Email}\nSubject: {replySubject.Trim()}\n\n{replyMessage.Trim()}", currentUserName);
+            statusMessage = $"Reply sent to {item.Email}.";
+            replyMessage = "";
+            showReply = false;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private void OpenForward()
+    {
+        modalError = null;
+        statusMessage = null;
+        showForward = true;
+    }
+
+    private async Task ExecuteForward()
+    {
+        modalError = null;
+        var (valid, invalid) = EmailService.ParseRecipients(forwardAddresses);
+
+        if (invalid.Count > 0 || valid.Count == 0)
+        {
+            modalError = invalid.Count > 0
+                ? $"Not a valid email address: {string.Join(", ", invalid)}"
+                : "Please enter at least one email address.";
+            return;
+        }
+
+        sending = true;
+        try
+        {
+            var failed = await EmailService.SendGriefShareResponsesAsync([item!], valid);
+            var sent = valid.Except(failed).ToList();
+
+            if (sent.Count > 0)
+                await Service.AddNoteAsync(Id, $"Forwarded to {string.Join(", ", sent)}", currentUserName);
+
+            if (failed.Count > 0)
+            {
+                modalError = $"Could not send to: {string.Join(", ", failed)}";
+                return;
+            }
+
+            statusMessage = $"Forwarded to {string.Join(", ", sent)}.";
+            forwardAddresses = "";
+            showForward = false;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private async Task ExecuteDelete()
+    {
+        await Service.DeleteAsync(Id);
+        Nav.NavigateTo("/admin/griefshare");
+    }
+}
