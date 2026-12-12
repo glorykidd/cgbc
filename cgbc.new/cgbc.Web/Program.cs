@@ -22,6 +22,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite($"Data Source={dbPath}"));
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<ConnectionCardService>();
+builder.Services.AddScoped<GriefShareService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient(nameof(TurnstileService), client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddScoped<TurnstileService>();

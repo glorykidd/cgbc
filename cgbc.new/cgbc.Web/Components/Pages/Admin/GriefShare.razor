@@ -1,0 +1,192 @@
+@page "/admin/griefshare"
+@attribute [Authorize]
+@layout AdminLayout
+@rendermode InteractiveServer
+
+<PageTitle>GriefShare - CGBC Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="mb-0">GriefShare Responses</h2>
+    <button class="btn btn-outline-primary btn-sm" disabled="@(items is not { Count: > 0 })"
+            @onclick="() => OpenSend(null)">
+        <i class="bi bi-envelope"></i> Email all responses
+    </button>
+</div>
+
+@if (statusMessage != null)
+{
+    <div class="alert alert-success">@statusMessage</div>
+}
+
+@if (items == null)
+{
+    <p>Loading...</p>
+}
+else if (items.Count == 0)
+{
+    <p class="text-muted">No responses yet.</p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        @foreach (var month in items.GroupBy(i => i.PreferredMonth).OrderBy(g => g.Key))
+        {
+            <span class="badge bg-primary fs-6">@GriefShareMonths.Name(month.Key): @month.Count()</span>
+        }
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Phone</th>
+                            <th>Month</th>
+                            <th>Submitted</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in items)
+                        {
+                            <tr @key="item.Id">
+                                <td>@item.Name</td>
+                                <td>@if (item.Email != null) { <a href="mailto:@item.Email">@item.Email</a> }</td>
+                                <td>@item.Phone</td>
+                                <td>@item.PreferredMonthName</td>
+                                <td>@item.SubmittedAt.ToLocalTime().ToString("MM/dd/yyyy")</td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-secondary me-1" title="Email"
+                                            @onclick="() => OpenSend(item)">
+                                        <i class="bi bi-envelope"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" title="Delete"
+                                            @onclick="() => deleteTarget = item">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showSend)
+{
+    <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(sendTarget == null ? "Email all responses" : $"Email response from {sendTarget.Name}")</h5>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="recipients">Send to</label>
+                    <textarea id="recipients" class="form-control" rows="3" @bind="recipients"
+                              placeholder="one@example.com, two@example.com"></textarea>
+                    <div class="form-text">Separate several addresses with commas.</div>
+                    @if (sendError != null)
+                    {
+                        <div class="text-danger small mt-1">@sendError</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => showSend = false">Cancel</button>
+                    <button class="btn btn-primary" @onclick="ExecuteSend" disabled="@sending">
+                        @(sending ? "Sending…" : "Send")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (deleteTarget != null)
+{
+    <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm Delete</h5>
+                </div>
+                <div class="modal-body">
+                    <p>Delete the response from @deleteTarget.Name? This cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => deleteTarget = null">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ExecuteDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Inject] private GriefShareService Service { get; set; } = default!;
+    [Inject] private EmailService EmailService { get; set; } = default!;
+
+    private List<GriefShareInterest>? items;
+    private GriefShareInterest? deleteTarget;
+    private GriefShareInterest? sendTarget;
+    private bool showSend;
+    private bool sending;
+    private string recipients = "";
+    private string? sendError;
+    private string? statusMessage;
+
+    protected override async Task OnInitializedAsync() => items = await Service.GetAllAsync();
+
+    private void OpenSend(GriefShareInterest? item)
+    {
+        sendTarget = item;
+        sendError = null;
+        statusMessage = null;
+        showSend = true;
+    }
+
+    private async Task ExecuteSend()
+    {
+        sendError = null;
+        var (valid, invalid) = EmailService.ParseRecipients(recipients);
+
+        if (invalid.Count > 0 || valid.Count == 0)
+        {
+            sendError = invalid.Count > 0
+                ? $"Not a valid email address: {string.Join(", ", invalid)}"
+                : "Please enter at least one email address.";
+            return;
+        }
+
+        sending = true;
+        try
+        {
+            IReadOnlyList<GriefShareInterest> toSend = sendTarget == null ? items! : [sendTarget];
+            var failed = await EmailService.SendGriefShareResponsesAsync(toSend, valid);
+
+            if (failed.Count > 0)
+            {
+                sendError = $"Could not send to: {string.Join(", ", failed)}";
+                return;
+            }
+
+            statusMessage = $"Sent to {string.Join(", ", valid)}.";
+            showSend = false;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private async Task ExecuteDelete()
+    {
+        await Service.DeleteAsync(deleteTarget!.Id);
+        deleteTarget = null;
+        items = await Service.GetAllAsync();
+    }
+}

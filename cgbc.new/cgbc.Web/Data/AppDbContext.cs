@@ -10,6 +10,7 @@ public class AppDbContext : IdentityDbContext<AdminUser>
 
     public DbSet<ConnectionCard> ConnectionCards => Set<ConnectionCard>();
     public DbSet<ConnectionCardNote> ConnectionCardNotes => Set<ConnectionCardNote>();
+    public DbSet<GriefShareInterest> GriefShareInterests => Set<GriefShareInterest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -20,6 +21,13 @@ public class AppDbContext : IdentityDbContext<AdminUser>
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.SubmittedAt).IsDescending();
             entity.HasIndex(e => e.IsRead);
+        });
+
+        modelBuilder.Entity<GriefShareInterest>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.SubmittedAt).IsDescending();
+            entity.Ignore(e => e.PreferredMonthName);
         });
 
         modelBuilder.Entity<ConnectionCardNote>(entity =>
