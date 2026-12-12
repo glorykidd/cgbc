@@ -13,6 +13,7 @@ public static class SitemapEndpoint
         ("/ministries", "0.8"),
         ("/calendar", "0.7"),
         ("/churchindialogue", "0.6"),
+        ("/griefshare", "0.6"),
         ("/menonmission", "0.6"),
         ("/womenonmission", "0.6"),
         ("/connect", "0.8"),

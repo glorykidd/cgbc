@@ -48,13 +48,13 @@ public class SitemapEndpointTests
     }
 
     [Fact]
-    public void Handle_ContainsTenUrls()
+    public void Handle_ContainsElevenUrls()
     {
         var xml = GetSitemapXml();
         XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
         var doc = XDocument.Parse(xml);
         var urls = doc.Descendants(ns + "url").ToList();
-        Assert.Equal(11, urls.Count);
+        Assert.Equal(12, urls.Count);
     }
 
     [Fact]
@@ -93,6 +93,7 @@ public class SitemapEndpointTests
             "https://cedargrovebaptist.church/churchindialogue",
             "https://cedargrovebaptist.church/menonmission",
             "https://cedargrovebaptist.church/womenonmission",
+            "https://cedargrovebaptist.church/griefshare",
             "https://cedargrovebaptist.church/connect",
             "https://cedargrovebaptist.church/donate"
         };
@@ -120,7 +121,7 @@ public class SitemapEndpointTests
         XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
         var doc = XDocument.Parse(xml);
         var lastmods = doc.Descendants(ns + "lastmod").Select(e => e.Value).ToList();
-        Assert.Equal(11, lastmods.Count);
+        Assert.Equal(12, lastmods.Count);
 
         var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
         Assert.All(lastmods, lm => Assert.Equal(today, lm));

@@ -1,0 +1,284 @@
+@page "/admin/griefshare"
+@attribute [Authorize]
+@layout AdminLayout
+@rendermode InteractiveServer
+
+<PageTitle>GriefShare - CGBC Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="mb-0">GriefShare Responses</h2>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-primary btn-sm" disabled="@(monthCounts.Count == 0)" @onclick="OpenSend">
+            <i class="bi bi-envelope"></i> Email all responses
+        </button>
+        <a href="/admin/export/griefshare.csv" class="btn btn-outline-success btn-sm">
+            <i class="bi bi-download"></i> Export CSV
+        </a>
+    </div>
+</div>
+
+@if (statusMessage != null)
+{
+    <div class="alert alert-success">@statusMessage</div>
+}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    @foreach (var month in monthCounts.OrderBy(m => m.Key))
+    {
+        <span class="badge bg-primary fs-6">@GriefShareMonths.Name(month.Key): @month.Value</span>
+    }
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-6">
+        <input type="text" class="form-control" placeholder="Search by name, email, or phone..."
+               @bind="searchTerm" @bind:event="oninput" @bind:after="ResetAndSearch" />
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="readFilter" @bind:after="ResetAndSearch">
+            <option value="">All</option>
+            <option value="unread">Unread</option>
+            <option value="read">Read</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="pageSize" @bind:after="ResetAndSearch">
+            <option value="10">10 per page</option>
+            <option value="25">25 per page</option>
+            <option value="50">50 per page</option>
+        </select>
+    </div>
+</div>
+
+@if (items == null)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <div class="card">
+        <div class="card-body p-0">
+            @if (items.Count == 0)
+            {
+                <p class="text-muted p-3 mb-0">No responses found.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th></th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Phone</th>
+                                <th>Month</th>
+                                <th>Date</th>
+                                <th>Ack.</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in items)
+                            {
+                                <tr @key="item.Id" class="@(item.IsRead ? "admin-row-read" : "admin-row-unread")">
+                                    <td><span class="admin-status-dot @(item.IsRead ? "read" : "unread")"></span></td>
+                                    <td><a href="/admin/griefshare/@item.Id">@item.Name</a></td>
+                                    <td>@item.Email</td>
+                                    <td>@item.Phone</td>
+                                    <td>@item.PreferredMonthName</td>
+                                    <td>@item.SubmittedAt.ToLocalTime().ToString("MM/dd/yyyy")</td>
+                                    <td>@if (item.IsAcknowledged) { <i class="bi bi-check-circle-fill text-success" title="Acknowledged"></i> }</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-secondary me-1" title="@(item.IsRead ? "Mark Unread" : "Mark Read")"
+                                                @onclick="() => ToggleRead(item)">
+                                            <i class="bi @(item.IsRead ? "bi-envelope" : "bi-envelope-open")"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" title="Delete"
+                                                @onclick="() => deleteTarget = item">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (totalPages > 1)
+    {
+        <nav class="mt-3">
+            <ul class="pagination justify-content-center">
+                <li class="page-item @(currentPage <= 1 ? "disabled" : "")">
+                    <button class="page-link" @onclick="() => GoToPage(currentPage - 1)">Previous</button>
+                </li>
+                @for (var i = 1; i <= totalPages; i++)
+                {
+                    var pageNum = i;
+                    <li class="page-item @(pageNum == currentPage ? "active" : "")">
+                        <button class="page-link" @onclick="() => GoToPage(pageNum)">@pageNum</button>
+                    </li>
+                }
+                <li class="page-item @(currentPage >= totalPages ? "disabled" : "")">
+                    <button class="page-link" @onclick="() => GoToPage(currentPage + 1)">Next</button>
+                </li>
+            </ul>
+        </nav>
+    }
+}
+
+@if (showSend)
+{
+    <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Email all responses</h5>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="recipients">Send to</label>
+                    <textarea id="recipients" class="form-control" rows="3" @bind="recipients"
+                              placeholder="one@example.com, two@example.com"></textarea>
+                    <div class="form-text">Separate several addresses with commas.</div>
+                    @if (sendError != null)
+                    {
+                        <div class="text-danger small mt-1">@sendError</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => showSend = false">Cancel</button>
+                    <button class="btn btn-primary" @onclick="ExecuteSend" disabled="@sending">
+                        @(sending ? "Sending…" : "Send")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (deleteTarget != null)
+{
+    <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm Delete</h5>
+                </div>
+                <div class="modal-body">
+                    <p>Delete the response from @deleteTarget.Name? This cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => deleteTarget = null">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ExecuteDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Inject] private GriefShareService Service { get; set; } = default!;
+    [Inject] private EmailService EmailService { get; set; } = default!;
+
+    private List<GriefShareInterest>? items;
+    private Dictionary<int, int> monthCounts = [];
+    private int totalCount;
+    private int currentPage = 1;
+    private int pageSize = 25;
+    private string searchTerm = "";
+    private string readFilter = "";
+    private GriefShareInterest? deleteTarget;
+    private bool showSend;
+    private bool sending;
+    private string recipients = "";
+    private string? sendError;
+    private string? statusMessage;
+
+    private int totalPages => totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / pageSize);
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+
+    private async Task LoadData()
+    {
+        bool? isRead = readFilter switch
+        {
+            "read" => true,
+            "unread" => false,
+            _ => null
+        };
+
+        var result = await Service.SearchAsync(searchTerm, isRead, currentPage, pageSize);
+        items = result.Items;
+        totalCount = result.TotalCount;
+        monthCounts = await Service.GetMonthCountsAsync();
+    }
+
+    private async Task ResetAndSearch()
+    {
+        currentPage = 1;
+        await LoadData();
+    }
+
+    private async Task GoToPage(int page)
+    {
+        if (page < 1 || page > totalPages) return;
+        currentPage = page;
+        await LoadData();
+    }
+
+    private async Task ToggleRead(GriefShareInterest item)
+    {
+        await Service.SetReadAsync(item.Id, !item.IsRead);
+        await LoadData();
+    }
+
+    private void OpenSend()
+    {
+        sendError = null;
+        statusMessage = null;
+        showSend = true;
+    }
+
+    private async Task ExecuteSend()
+    {
+        sendError = null;
+        var (valid, invalid) = EmailService.ParseRecipients(recipients);
+
+        if (invalid.Count > 0 || valid.Count == 0)
+        {
+            sendError = invalid.Count > 0
+                ? $"Not a valid email address: {string.Join(", ", invalid)}"
+                : "Please enter at least one email address.";
+            return;
+        }
+
+        sending = true;
+        try
+        {
+            var failed = await EmailService.SendGriefShareResponsesAsync(await Service.GetAllAsync(), valid);
+
+            if (failed.Count > 0)
+            {
+                sendError = $"Could not send to: {string.Join(", ", failed)}";
+                return;
+            }
+
+            statusMessage = $"Sent to {string.Join(", ", valid)}.";
+            showSend = false;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private async Task ExecuteDelete()
+    {
+        await Service.DeleteAsync(deleteTarget!.Id);
+        deleteTarget = null;
+        await LoadData();
+    }
+}

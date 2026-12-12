@@ -197,7 +197,7 @@ else
     [Inject] private ConnectionCardService CardService { get; set; } = default!;
     [Inject] private EmailService EmailService { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
-    [CascadingParameter] private AuthenticationState AuthState { get; set; } = default!;
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private ConnectionCard? card;
     private string currentUserName = "Admin";
@@ -215,9 +215,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        currentUserName = AuthState?.User.FindFirst("display_name")?.Value
-            ?? AuthState?.User.Identity?.Name
-            ?? "Admin";
+        var user = (await AuthState).User;
+        currentUserName = user.FindFirst("display_name")?.Value ?? user.Identity?.Name ?? "Admin";
 
         card = await CardService.GetByIdWithNotesAsync(Id);
         if (card != null && !card.IsRead)
@@ -230,8 +229,8 @@ else
     private async Task ToggleRead()
     {
         if (card == null) return;
+        // The service flips IsRead on the same tracked object this page displays.
         await CardService.ToggleReadAsync(Id);
-        card.IsRead = !card.IsRead;
     }
 
     private async Task ToggleAcknowledged(ChangeEventArgs e)

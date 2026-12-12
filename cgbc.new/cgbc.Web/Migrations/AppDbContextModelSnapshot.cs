@@ -15,7 +15,7 @@ namespace cgbc.Web.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.0-preview.2.25163.8");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
@@ -299,6 +299,71 @@ namespace cgbc.Web.Migrations
                     b.ToTable("ConnectionCardNotes");
                 });
 
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareInterest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsAcknowledged")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PreferredMonth")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsRead");
+
+                    b.HasIndex("SubmittedAt")
+                        .IsDescending();
+
+                    b.ToTable("GriefShareInterests");
+                });
+
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("GriefShareInterestId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GriefShareInterestId");
+
+                    b.ToTable("GriefShareNotes");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -361,7 +426,23 @@ namespace cgbc.Web.Migrations
                     b.Navigation("ConnectionCard");
                 });
 
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareNote", b =>
+                {
+                    b.HasOne("cgbc.Web.Models.GriefShareInterest", "GriefShareInterest")
+                        .WithMany("Notes")
+                        .HasForeignKey("GriefShareInterestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GriefShareInterest");
+                });
+
             modelBuilder.Entity("cgbc.Web.Models.ConnectionCard", b =>
+                {
+                    b.Navigation("Notes");
+                });
+
+            modelBuilder.Entity("cgbc.Web.Models.GriefShareInterest", b =>
                 {
                     b.Navigation("Notes");
                 });

@@ -1,0 +1,176 @@
+@page "/griefshare"
+@rendermode InteractiveServer
+@inject GriefShareService GriefShare
+@inject TurnstileService Turnstile
+@inject IConfiguration Config
+@inject IHttpContextAccessor HttpContextAccessor
+@inject IJSRuntime JS
+
+<SeoHead Page="griefshare" PagePath="/griefshare" />
+
+<section class="hero-section">
+  <div class="container">
+    <div class="row">
+      <div class="col-lg-12">
+        <h1>Cedar Grove Baptist Church</h1>
+        <h2>GriefShare</h2>
+        <p>Help us choose a starting date</p>
+        <a href="/ministries?p=5" class="btn btn-success">Back to all ministries</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<main class="container">
+  <div class="row g-4 mt-4 mb-4">
+    <div class="col-sm-12 col-md-6">
+      <div class="p-4 text-center" style="background: rgba(255,255,255,0.9); border-radius: 20px;">
+        <h2 class="mb-3">You don't have to walk through grief alone.</h2>
+        <p class="fs-5">Have you experienced the loss of a loved one?</p>
+        <p class="fs-5">Our church will be offering GriefShare, a caring and supportive group for those who are
+          grieving the loss of a loved one.</p>
+        <p class="fs-5">Before scheduling our group, we would like your input!</p>
+        <p class="fs-5">We invite you to share your preference so we can choose a time that works best for those
+          interested.</p>
+        <p class="fs-5">There is no obligation to participate by responding. We simply want to hear from you!</p>
+        <p class="fs-5 fw-bold mb-0">You are not alone. There is hope and support as you walk through grief.</p>
+      </div>
+    </div>
+    <div class="col-sm-12 col-md-6">
+      @if (submitted)
+      {
+        <div class="card text-center p-5" style="background: rgba(255,255,255,0.9); border-radius: 20px;">
+          <h2>Thank You!</h2>
+          <p class="lead">We have your preference. You are not alone.</p>
+          <a href="/ministries?p=5" class="btn btn-primary mt-3">Back to ministries</a>
+        </div>
+      }
+      else
+      {
+        <div class="card p-4" style="background: rgba(255,255,255,0.9); border-radius: 20px;">
+          <h3 class="mb-3">Which month would work best for you to participate in a GriefShare group?</h3>
+          <EditForm Model="form" OnValidSubmit="HandleSubmit" FormName="griefShare">
+            <DataAnnotationsValidator />
+
+            <div style="position: absolute; left: -9999px;" aria-hidden="true">
+              <label for="website">Website</label>
+              <InputText id="website" @bind-Value="form.Website" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label" for="month">Preferred month <span class="text-danger">*</span></label>
+              <InputSelect id="month" @bind-Value="form.PreferredMonth" class="form-select">
+                <option value="">Select a month...</option>
+                @for (var m = 1; m <= 12; m++)
+                {
+                  <option value="@m">@GriefShareMonths.Name(m)</option>
+                }
+              </InputSelect>
+              <ValidationMessage For="() => form.PreferredMonth" />
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label" for="name">Name <span class="text-danger">*</span></label>
+              <InputText id="name" @bind-Value="form.Name" class="form-control" placeholder="Your full name" />
+              <ValidationMessage For="() => form.Name" />
+            </div>
+
+            <p class="small text-muted mb-2">Please give us at least one way to reach you: email or phone.</p>
+
+            <div class="mb-3">
+              <label class="form-label" for="email">Email</label>
+              <InputText id="email" type="email" @bind-Value="form.Email" class="form-control" placeholder="your@email.com" />
+              <ValidationMessage For="() => form.Email" />
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label" for="phone">Phone</label>
+              <InputText id="phone" type="tel" @bind-Value="form.Phone" class="form-control" placeholder="Your phone number" />
+              <ValidationMessage For="() => form.Phone" />
+            </div>
+
+            @if (Turnstile.IsConfigured)
+            {
+              <div class="mb-3">
+                <div id="griefshare-turnstile"></div>
+              </div>
+            }
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+              <div class="alert alert-danger">@errorMessage</div>
+            }
+
+            <div class="text-center">
+              <button type="submit" class="btn btn-primary" disabled="@isSubmitting">
+                @(isSubmitting ? "Submitting..." : "Submit")
+              </button>
+            </div>
+          </EditForm>
+        </div>
+      }
+    </div>
+  </div>
+</main>
+
+@code {
+  private GriefShareInterestForm form = new();
+  private bool submitted;
+  private bool isSubmitting;
+  private string? errorMessage;
+  private readonly DateTime renderedAtUtc = DateTime.UtcNow;
+
+  // HttpContext is only available for the initial request, not later circuit events.
+  private string? remoteIp;
+
+  protected override void OnInitialized()
+  {
+    remoteIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender && Turnstile.IsConfigured)
+    {
+      await JS.InvokeVoidAsync("cgbcTurnstile.render", "griefshare-turnstile", Config["Turnstile:SiteKey"]);
+    }
+  }
+
+  private async Task HandleSubmit()
+  {
+    isSubmitting = true;
+    errorMessage = null;
+
+    try
+    {
+      string? captchaToken = null;
+      if (Turnstile.IsConfigured)
+      {
+        captchaToken = await JS.InvokeAsync<string?>("cgbcTurnstile.getResponse", "griefshare-turnstile");
+      }
+
+      var result = await GriefShare.SubmitAsync(form, renderedAtUtc, captchaToken, remoteIp);
+      switch (result)
+      {
+        case ConnectionCardSubmitResult.Success:
+          submitted = true;
+          break;
+        case ConnectionCardSubmitResult.CaptchaFailed:
+          await JS.InvokeVoidAsync("cgbcTurnstile.reset", "griefshare-turnstile");
+          errorMessage = "Please complete the verification challenge and try again.";
+          break;
+        default:
+          errorMessage = "There was a problem submitting your response. Please try again.";
+          break;
+      }
+    }
+    catch
+    {
+      errorMessage = "There was a problem submitting your response. Please try again.";
+    }
+    finally
+    {
+      isSubmitting = false;
+    }
+  }
+}
