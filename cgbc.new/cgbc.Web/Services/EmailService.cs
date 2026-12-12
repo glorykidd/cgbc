@@ -103,7 +103,11 @@ public class EmailService
             .ToList();
         var check = new System.ComponentModel.DataAnnotations.EmailAddressAttribute();
 
-        return (entries.Where(e => check.IsValid(e)).ToList(), entries.Where(e => !check.IsValid(e)).ToList());
+        // EmailAddressAttribute only looks for an "@", so also require a plain address MimeKit can parse.
+        bool IsAddress(string e) =>
+            check.IsValid(e) && MailboxAddress.TryParse(e, out var parsed) && parsed.Address == e;
+
+        return (entries.Where(IsAddress).ToList(), entries.Where(e => !IsAddress(e)).ToList());
     }
 
     internal static string BuildGriefShareHtml(string heading, IReadOnlyList<GriefShareInterest> interests)
@@ -165,7 +169,14 @@ public class EmailService
         message.From.Add(new MailboxAddress(fromName, fromAddress));
         message.To.Add(new MailboxAddress(toName, toAddress));
         if (!string.IsNullOrWhiteSpace(replyTo))
-            message.ReplyTo.Add(MailboxAddress.Parse(replyTo));
+        {
+            if (!MailboxAddress.TryParse(replyTo, out var replyToAddress))
+            {
+                _logger.LogWarning("Invalid reply-to address — skipping send to {To}", toAddress);
+                return false;
+            }
+            message.ReplyTo.Add(replyToAddress);
+        }
         message.Subject = subject;
         message.Body = new TextPart("html") { Text = htmlBody };
 

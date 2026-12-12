@@ -246,10 +246,19 @@ else
         loaded = true;
     }
 
-    // The service updates the same tracked object this page displays, so the UI needs no extra assignment.
-    private Task ToggleRead() => Service.SetReadAsync(Id, !item!.IsRead);
+    private async Task ToggleRead()
+    {
+        var isRead = !item!.IsRead;
+        await Service.SetReadAsync(Id, isRead);
+        item.IsRead = isRead;
+    }
 
-    private Task ToggleAcknowledged(ChangeEventArgs e) => Service.SetAcknowledgedAsync(Id, (bool)(e.Value ?? false));
+    private async Task ToggleAcknowledged(ChangeEventArgs e)
+    {
+        var acknowledged = (bool)(e.Value ?? false);
+        await Service.SetAcknowledgedAsync(Id, acknowledged);
+        item!.IsAcknowledged = acknowledged;
+    }
 
     private async Task AddNote()
     {

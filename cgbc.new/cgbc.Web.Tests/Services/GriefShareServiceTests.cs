@@ -203,4 +203,30 @@ public class GriefShareServiceTests : IDisposable
     {
         Assert.DoesNotContain("<b>", EmailService.BuildReplyHtml("<b>hi</b>"));
     }
+
+    [Theory]
+    [InlineData("a b <c@d")]
+    [InlineData("a b@c")]
+    [InlineData("\"a@b")]
+    [InlineData("(a@b")]
+    [InlineData("<a@b")]
+    [InlineData("a@b>")]
+    [InlineData("a:@b")]
+    public async Task SendGriefShareReplyAsync_UnparsableReplyTo_ReturnsFalseInsteadOfThrowing(string replyTo)
+    {
+        // Mail must look configured, or the send is skipped before the reply-to address is read.
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Email:FromAddress"] = "noreply@example.com",
+            ["Email:SmtpHost"] = "127.0.0.1",
+            ["Email:SmtpPort"] = "1",
+            ["Email:Username"] = "user",
+            ["Email:Password"] = "unused"
+        }).Build();
+        var email = new EmailService(config, NullLogger<EmailService>.Instance);
+        var interest = new GriefShareInterest { Name = "Sam", Email = "sam@example.com", PreferredMonth = 3 };
+
+        Assert.Empty(EmailService.ParseRecipients(replyTo).Valid);
+        Assert.False(await email.SendGriefShareReplyAsync(interest, "Hello", "Message", replyTo));
+    }
 }
