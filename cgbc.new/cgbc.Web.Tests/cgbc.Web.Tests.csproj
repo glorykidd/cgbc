@@ -23,6 +23,8 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
+    <!-- Pin transitive Microsoft.Extensions.Validation (via Blazor.Bootstrap) above the vulnerable 10.0.0 (GHSA-rqwp-67g9-2w53) -->
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
